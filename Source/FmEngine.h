@@ -30,27 +30,55 @@ namespace detail
     };
     inline const SineTable& sine() { static const SineTable s; return s; }
 
-    // An envelope or output level 0..99 on the classic scale, in steps of about 0.75 dB.
-    inline double levelUnits (int level)
+    // The classic level scale: 0..99 -> 0..127 steps of 0.75 dB.
+    inline int levelUnits (int level)
     {
         static const int low[20] = { 0, 5, 9, 13, 17, 20, 23, 25, 27, 29, 31, 33, 35, 37, 39, 41, 42, 43, 45, 46 };
         level = juce::jlimit (0, 99, level);
-        return level < 20 ? low[level] : 28 + level;    // 0..127
-    }
-    inline double unitsToGain (double units)       // 127 = full level
-    {
-        if (units <= 0.0) return 0.0;
-        return std::exp2 ((units - 127.0) * 0.12458);   // 0.75 dB per unit
+        return level < 20 ? low[level] : 28 + level;
     }
 
-    // Keyboard level scaling, in level units.
-    inline double scaleCurve (int group, int depth, int curve)
+    // Operator gain from its total level (envelope + output level, 0..254, 0.75 dB steps).
+    // Full level gives 2.0: a full-level modulator swings the phase by +-2 cycles (+-4 pi),
+    // like the original hardware.
+    inline float unitsToGain (double units)
     {
-        if (group <= 0 || depth == 0) return 0.0;
-        double amount;
-        if (curve == 0 || curve == 3) amount = group * depth / 32.0 * 1.4;          // linear
-        else amount = depth / 99.0 * (std::pow (2.0, std::min (group, 30) / 4.0) - 1.0) * 1.7;  // exponential
-        return (curve == 0 || curve == 1) ? -amount : amount;
+        return units <= 100.0 ? 0.0f : (float) std::exp2 ((units - 254.0) * 0.125 + 1.0);
+    }
+
+    // Keyboard level scaling in level units (measured hardware behaviour; the tables are from
+    // the Apache-2.0 "music synthesizer for Android" project, see NOTICE.md).
+    inline int scaleCurve (int group, int depth, int curve)
+    {
+        static const int expScale[33] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 14, 16, 19, 23, 27, 33, 39, 47,
+                                          56, 66, 80, 94, 110, 126, 142, 158, 174, 190, 206, 222, 238, 250 };
+        int scale;
+        if (curve == 0 || curve == 3) scale = (group * depth * 329) >> 12;
+        else scale = (expScale[std::min (group, 32)] * depth * 329) >> 15;
+        return curve < 2 ? -scale : scale;
+    }
+    inline int scaleLevel (int note, const OperatorData& o)
+    {
+        const int offset = note - o.breakPoint - 17;
+        if (offset >= 0) return scaleCurve ((offset + 1) / 3, o.rightDepth, o.rightCurve);
+        return scaleCurve (-(offset - 1) / 3, o.leftDepth, o.leftCurve);
+    }
+
+    // Velocity sensitivity 0..7, in level units (velocity 100 is about neutral).
+    inline double velocityUnits (int velocity, int sens)
+    {
+        static const int table[64] = { 0, 70, 86, 97, 106, 114, 121, 126, 132, 138, 142, 148, 152, 156, 160, 163,
+                                       166, 170, 173, 174, 178, 181, 184, 186, 189, 190, 194, 196, 198, 200, 202, 205,
+                                       206, 209, 211, 214, 216, 218, 220, 222, 224, 225, 227, 229, 230, 232, 233, 235,
+                                       237, 238, 240, 241, 242, 243, 244, 246, 246, 248, 249, 250, 251, 252, 253, 254 };
+        const int v = table[juce::jlimit (0, 127, velocity) >> 1] - 239;
+        return (double) ((((sens * v + 7) >> 3) << 4)) / 32.0;
+    }
+
+    // Envelope rate 0..63 (after rate scaling) -> level units per second.
+    inline double rateUnitsPerSecond (int q)
+    {
+        return 0.0841 * (4 + (q & 3)) * (double) (1 << (q >> 2));
     }
 }
 
@@ -58,7 +86,13 @@ class Lfo
 {
 public:
     void prepare (double sr) { sampleRate = sr; }
-    void setSpeed (int speed) { hz = 0.062 * std::pow (1.0696, juce::jlimit (0, 99, speed)); }
+    void setSpeed (int speed)
+    {
+        speed = juce::jlimit (0, 99, speed);
+        int sr = speed == 0 ? 1 : (165 * speed) >> 6;
+        sr *= sr < 160 ? 11 : 11 + ((sr - 160) >> 4);
+        hz = 0.005865 * sr;   // about 0.06 Hz (0) .. 5.8 Hz (35) .. 24 Hz (99)
+    }
     void reset() { phase = 0.0; sh = 0.0f; }
     // Returns -1..1 (amplitude modulation uses (1 - value) / 2 so it only ever reduces level).
     float tick (int wave, juce::Random& rng)
@@ -79,60 +113,59 @@ public:
     float sh = 0.0f;
 };
 
-// Four-rate/four-level envelope working in level units (about 0.75 dB each).
+// Four-rate/four-level envelope. It works on the operator's total level (envelope level
+// + output level, in 0.75 dB units, 254 = full), like the original: decays fall at a constant
+// number of dB per second, attacks jump in at -50 dB and then rise fastest from low levels.
 class Envelope
 {
 public:
-    void start (const std::array<uint8_t, 4>& r, const std::array<uint8_t, 4>& l, int rateBoost, double sr)
+    void start (const std::array<uint8_t, 4>& r, const std::array<uint8_t, 4>& l, double outLevel, int rateBoost, double sr)
     {
-        sampleRate = sr;
         for (int i = 0; i < 4; ++i)
         {
-            targets[(size_t) i] = detail::levelUnits (l[(size_t) i]);
-            const int q = juce::jlimit (0, 63, (r[(size_t) i] * 41) / 64 + rateBoost);
-            speeds[(size_t) i] = 2.4 * std::pow (2.0, q / 4.0) / 0.75;   // level units per second
+            targets[(size_t) i] = (detail::levelUnits (l[(size_t) i]) & ~1) + outLevel;
+            const int q = std::min (63, (r[(size_t) i] * 41) / 64 + rateBoost);
+            steps[(size_t) i] = detail::rateUnitsPerSecond (q) / sr;
         }
-        if (stage < 0 || units < targets[3]) units = std::max (units, targets[3]);
+        if (stage < 0) units = 120.0;
         stage = 0;
-        if (targets[0] > units && units < 40.0) units = 40.0;   // attacks start with a jump
     }
     void release() { if (stage >= 0 && stage < 3) stage = 3; }
     bool isActive() const { return stage >= 0; }
-    bool isReleasing() const { return stage == 3; }
-    void stop() { stage = -1; units = 0.0; }
+    void stop() { stage = -1; units = 120.0; }
 
     double next()
     {
-        if (stage < 0) return 0.0;
+        if (stage < 0) return units;
         const double target = targets[(size_t) stage];
-        double step = speeds[(size_t) stage] / sampleRate;
+        const double step = steps[(size_t) stage];
         bool reached;
         if (target > units)
         {
-            step *= 1.0 + (target - units) / 12.0;   // attacks curve upward
-            reached = units + step >= target;
-            units = reached ? target : units + step;
+            if (units < 186.6) units = 186.6;
+            units += step * (17.0 - (units - 133.0) * 0.125);
+            reached = units >= target;
         }
         else
         {
-            reached = units - step <= target;
-            units = reached ? target : units - step;
+            units -= step;
+            reached = units <= target;
         }
-
         if (reached)
         {
+            units = target;
             if (stage == 0 || stage == 1) ++stage;
-            else if (stage == 3 && target <= 0.0) stage = -1;
+            else if (stage == 3 && l4IsSilent()) stage = -1;
             // stage 2 holds (sustain) until release; stage 3 holds at L4
         }
         return units;
     }
-    double units = 0.0;
+    double units = 120.0;
 
 private:
-    std::array<double, 4> targets {}, speeds {};
+    bool l4IsSilent() const { return targets[3] < 190.0; }   // below about -48 dB
+    std::array<double, 4> targets {}, steps {};
     int stage = -1;
-    double sampleRate = 44100.0;
 };
 
 class PitchEnvelope
@@ -190,6 +223,9 @@ public:
         midiNote = note;
         const int vel = juce::jlimit (1, 127, (int) std::lround (velocity * 127.0f));
         const int pitchNote = note + (v.transpose - 24);
+        // Detune is wider on low notes, as on the original.
+        const double noteOct = std::log2 (440.0 * std::exp2 ((pitchNote - 69) / 12.0));
+        const double detuneStep = 0.0209 * std::exp (-0.396 * noteOct) / 7.0 * noteOct;
         for (int i = 0; i < 6; ++i)
         {
             const auto& o = v.op[(size_t) i];
@@ -206,19 +242,14 @@ public:
                 s.ratio = (o.coarse == 0 ? 0.5 : (double) o.coarse) * (1.0 + o.fine / 100.0);
                 s.fixedHz = 0.0;
             }
-            s.detuneMul = std::exp2 ((o.detune - 7) * 0.9 / 1200.0);
+            s.detuneMul = std::exp2 (detuneStep * (o.detune - 7));
 
-            // Level: output level + keyboard scaling + velocity.
-            double units = detail::levelUnits (o.outputLevel);
-            const int bp = o.breakPoint + 21;
-            if (note < bp) units += detail::scaleCurve ((bp - note + 2) / 3, o.leftDepth, o.leftCurve);
-            else           units += detail::scaleCurve ((note - bp + 2) / 3, o.rightDepth, o.rightCurve);
-            const double velDb = o.velocitySens * 5.2 * std::pow (1.0 - vel / 127.0, 0.8);
-            units -= velDb / 0.75;
-            s.levelUnits = juce::jlimit (0.0, 127.0, units);
+            // Level: output level + keyboard scaling, then velocity.
+            const int scaledLevel = juce::jlimit (0, 127, detail::levelUnits (o.outputLevel) + detail::scaleLevel (note, o));
+            const double outLevel = std::max (0.0, scaledLevel + detail::velocityUnits (vel, o.velocitySens));
 
-            const int rateBoost = (o.rateScaling * std::max (0, pitchNote / 3 - 7)) / 8;
-            s.env.start (o.rate, o.level, rateBoost, sampleRate);
+            const int rateBoost = (o.rateScaling * juce::jlimit (0, 31, note / 3 - 7)) >> 3;
+            s.env.start (o.rate, o.level, outLevel, rateBoost, sampleRate);
             s.ams = o.ampModSens;
             if (! keepPhase && v.oscKeySync) s.phase = 0.0;
         }
@@ -252,9 +283,9 @@ public:
             const double env = s.env.next();
             anyActive = anyActive || (s.env.isActive() && ((alg.carriers >> i) & 1));
 
-            double units = env + s.levelUnits - 127.0;
+            double units = env;
             if (s.ams > 0) units -= lfoAmp * ampSensUnits[(size_t) s.ams];
-            const float gain = (float) detail::unitsToGain (units);
+            const float gain = detail::unitsToGain (units);
 
             double mod = 0.0;
             const uint8_t mods = alg.modulators[(size_t) i];
@@ -288,7 +319,7 @@ private:
     struct OpState
     {
         Envelope env;
-        double phase = 0.0, ratio = 1.0, fixedHz = 0.0, detuneMul = 1.0, levelUnits = 0.0;
+        double phase = 0.0, ratio = 1.0, fixedHz = 0.0, detuneMul = 1.0;
         int ams = 0;
     };
     std::array<OpState, 6> ops {};
@@ -393,9 +424,13 @@ private:
         controls.pitchBend = juce::jlimit (-1.0f, 1.0f, midiBend + uiBend);
         controls.modWheel = juce::jlimit (0.0f, 1.0f, std::max (midiMod, uiMod));
 
-        static const double pmsOctaves[8] = { 0.0, 0.04, 0.08, 0.13, 0.2, 0.33, 0.5, 1.0 };
+        static const double pmsOctaves[8] = { 0.0, 10 / 255.0, 20 / 255.0, 33 / 255.0, 55 / 255.0, 92 / 255.0, 153 / 255.0, 1.0 };
         const double pms = pmsOctaves[voice.pitchModSens & 7];
-        const double delaySamples = voice.lfoDelay == 0 ? 0.0 : 0.05 * std::pow (1.06, voice.lfoDelay) * sampleRate;
+        // LFO delay: a wait, then a fade-in (both from the original's timing).
+        const int a = 99 - voice.lfoDelay;
+        const int av = (16 + (a & 15)) << (1 + (a >> 4));
+        const double delaySamples = voice.lfoDelay == 0 ? 0.0 : 170.5 / av * sampleRate;
+        const double fadeSamples = 170.5 / std::max (128, av & 0xff80) * sampleRate;
 
         for (int i = start; i < end; ++i)
         {
@@ -403,7 +438,7 @@ private:
             double fade = 1.0;
             if (delaySamples > 0.0)
             {
-                fade = juce::jlimit (0.0, 1.0, (lfoDelayCount - delaySamples) / (0.5 * delaySamples + 1.0));
+                fade = juce::jlimit (0.0, 1.0, (lfoDelayCount - delaySamples) / fadeSamples);
                 ++lfoDelayCount;
             }
             // The mod wheel adds pitch vibrato on top of the voice's PMD (classic default assign).
@@ -417,7 +452,7 @@ private:
             // Gentle DC blocker, gain, and a soft limit so 16 loud notes never clip.
             const float y = s - dcX + 0.9995f * dcY;
             dcX = s; dcY = y;
-            float outS = y * 0.42f * volume;
+            float outS = y * 0.2f * volume;
             outS = std::tanh (outS);   // soft limit: never above full scale
             for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
                 buffer.addSample (ch, i, outS);
