@@ -7,10 +7,8 @@ modelled on the classic 1983 digital FM synthesizer: the same 32 algorithms, env
 16 voices, and a photo-style panel seen from above. It is the sibling of
 [Briiz](https://github.com/bhojland-dev/briiz-download).
 
-**Version 0.1** plays the 32 internal voices. Choose a voice with the 32 green buttons (or a
-program change from your music app), play the keys with the mouse or a MIDI keyboard, and use
-the pitch and modulation wheels and the volume slider. Editing voices with EDIT and the
-data-entry slider comes in a later version.
+**Download page:** https://github.com/bhojland-dev/friiz7-download (its content lives in
+[`download-page/`](download-page) here and is copied there by CI).
 
 ## The 32 voices
 
@@ -25,12 +23,12 @@ data-entry slider comes in a later version.
 | 7 Orchestra | 15 Solid Bass | 23 Harmonica | 31 Syn Brass |
 | 8 FM Piano | 16 Wood Bass | 24 Tube Bells | 32 Storm |
 
-## Install
-
-See [INSTALL.md](INSTALL.md). The installer is built by GitHub Actions on every change
-(the *Friiz7-macOS* download on the Actions page).
-
 ## Build it yourself
+
+Every change is built and tested by GitHub Actions (the *Friiz7-macOS* download on the Actions
+page). On `main`, CI also copies `download-page/` to the download page, and the first time a new
+version number in `CMakeLists.txt` reaches `main` it is published there as a release, with its
+notes from `CHANGELOG.md` (`tools/release/publish.sh`, needs the secret `DOWNLOAD_REPO_TOKEN`).
 
 Needs CMake 3.22+ and Xcode's command line tools. JUCE 8.0.4 is fetched automatically.
 

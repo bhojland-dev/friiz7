@@ -44,9 +44,34 @@ jobs:
           mkdir -p dist/Friiz7
           bash installer/macos/build-pkg.sh build/Friiz7_artefacts/Release "$VERSION" dist/Friiz7/Friiz7-Installer.pkg
           cp INSTALL.md dist/Friiz7/
-          cp friiz7-demo.wav dist/Friiz7/
+      - name: Demo of all 32 voices (AAC)
+        run: afconvert -f m4af -d aac -b 160000 friiz7-demo.wav dist/Friiz7/Friiz7-Demo.m4a
       # GitHub zips this folder once: the download holds the installer, INSTALL.md and a demo of all 32 voices.
       - uses: actions/upload-artifact@v4
         with:
           name: Friiz7-macOS
           path: dist/Friiz7/
+
+  publish:
+    name: Update the download page
+    # On main: copies download-page/ to github.com/bhojland-dev/friiz7-download, and publishes a
+    # version there once, the first time its number (project(Friiz7 VERSION x.y.z) in
+    # CMakeLists.txt) reaches main. Release notes: CHANGELOG.md. See tools/release/publish.sh.
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [macos]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Friiz7-macOS
+          path: artifacts
+      - name: Publish to github.com/bhojland-dev/friiz7-download
+        env:
+          GH_TOKEN: ${{ secrets.DOWNLOAD_REPO_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::DOWNLOAD_REPO_TOKEN is not set, so the download page was not updated"
+            exit 0
+          fi
+          bash tools/release/publish.sh artifacts
