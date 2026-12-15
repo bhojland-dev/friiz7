@@ -1,0 +1,8 @@
+build/
+build-*/
+JUCE-local/
+.DS_Store
+*.user
+.vscode/
+.idea/
+tools/ui/*-static.html

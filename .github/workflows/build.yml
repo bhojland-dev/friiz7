@@ -1,0 +1,52 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: Build Friiz7 for Mac (AU + VST3 + app + installer)
+    # Intel image: GitHub's arm64 Macs are often queued for long. The build is universal either way.
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure (universal arm64 + x86_64)
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+      - name: Sound engine tests
+        run: |
+          TEST=$(find build -path '*Friiz7RenderTest_artefacts*' -type f -perm -u+x -name Friiz7RenderTest | head -1)
+          "$TEST" friiz7-demo.wav
+      - name: Ad-hoc sign
+        run: |
+          cd build/Friiz7_artefacts/Release
+          codesign --force --deep --sign - AU/Friiz7.component
+          codesign --force --deep --sign - VST3/Friiz7.vst3
+          codesign --force --deep --sign - Standalone/Friiz7.app
+      - name: Validate Audio Unit (auval)
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R build/Friiz7_artefacts/Release/AU/Friiz7.component ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          auval -a | grep -i friiz || true
+          auval -strict -v aumu Frzf Frz7
+      - name: Build installer (.pkg)
+        run: |
+          VERSION=$(grep -m1 -E '^project\(Friiz7 VERSION' CMakeLists.txt | sed -E 's/.*VERSION ([0-9.]+).*/\1/')
+          mkdir -p dist/Friiz7
+          bash installer/macos/build-pkg.sh build/Friiz7_artefacts/Release "$VERSION" dist/Friiz7/Friiz7-Installer.pkg
+          cp INSTALL.md dist/Friiz7/
+          cp friiz7-demo.wav dist/Friiz7/
+      # GitHub zips this folder once: the download holds the installer, INSTALL.md and a demo of all 32 voices.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Friiz7-macOS
+          path: dist/Friiz7/
