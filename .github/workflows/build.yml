@@ -53,22 +53,25 @@ jobs:
           path: dist/Friiz7/
 
   publish:
-    name: Publish new version to the download page
-    # Every push to main is built; a version is published once, the first time its number
-    # (project(Friiz7 VERSION x.y.z) in CMakeLists.txt) reaches main. Release notes: CHANGELOG.md.
-    # The download page is this repository's README; its button points at the latest release.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    name: Update the download page
+    # On main: copies download-page/ to github.com/bhojland-dev/friiz7-download, and publishes a
+    # version there once, the first time its number (project(Friiz7 VERSION x.y.z) in
+    # CMakeLists.txt) reaches main. Release notes: CHANGELOG.md. See tools/release/publish.sh.
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: [macos]
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: Friiz7-macOS
           path: artifacts
-      - name: Publish release
+      - name: Publish to github.com/bhojland-dev/friiz7-download
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash tools/release/publish.sh artifacts
+          GH_TOKEN: ${{ secrets.DOWNLOAD_REPO_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::DOWNLOAD_REPO_TOKEN is not set, so the download page was not updated"
+            exit 0
+          fi
+          bash tools/release/publish.sh artifacts
