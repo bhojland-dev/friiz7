@@ -1,6 +1,8 @@
 # Install Friiz7 on your Mac
 
-1. Unzip the downloaded zip file (double-click it) and double-click **Friiz7-Installer.pkg**.
+Download Friiz7 from https://github.com/bhojland-dev/friiz7 (the **Download Friiz7 for Mac** button).
+
+1. Double-click the downloaded **Friiz7-Installer.pkg**. (If you downloaded a zip file instead, double-click it first to unzip it.)
 2. The first time, macOS says it cannot verify that the file is free of malware, because Friiz7
    is not signed by Apple. Click **Done** (not "Move to Bin"), and then:
    - Open **System Settings → Privacy & Security**
