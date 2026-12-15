@@ -3,7 +3,7 @@
 #  1. copies download-page/ (README, pictures) to the download repository's main branch;
 #  2. the first time a version number (project(Friiz7 VERSION x.y.z) in CMakeLists.txt) reaches
 #     main, publishes it there as a release with the installer and the demo. Notes: CHANGELOG.md.
-# Usage: tools/release/publish.sh <folder with Friiz7-Installer.pkg and Friiz7-Demo.m4a>
+# Usage: tools/release/publish.sh <folder with Friiz7-Installer.pkg, Friiz7-Demo.m4a and Friiz7-Cartridges.m4a>
 # Needs GH_TOKEN: a token with Contents read/write on the download repository.
 set -euo pipefail
 ASSETS=$(cd "$1" && pwd)
@@ -52,7 +52,7 @@ if ! grep -q '[^[:space:]]' "$NOTES"; then
 fi
 printf '\nDownload **Friiz7-Installer.pkg** below. Install guide: https://github.com/%s#how-to-install\n' "$PAGE_REPO" >> "$NOTES"
 
-gh release create "v$VERSION" "$ASSETS/Friiz7-Installer.pkg" "$ASSETS/Friiz7-Demo.m4a" \
+gh release create "v$VERSION" "$ASSETS/Friiz7-Installer.pkg" "$ASSETS/Friiz7-Demo.m4a" "$ASSETS/Friiz7-Cartridges.m4a" \
   --repo "$PAGE_REPO" --target main \
   --title "Friiz7 $VERSION" --notes-file "$NOTES" --latest
 echo "Published Friiz7 $VERSION on https://github.com/$PAGE_REPO"

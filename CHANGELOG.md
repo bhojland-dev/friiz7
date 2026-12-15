@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.2.0
+
+Cartridges and voice editing.
+
+- Four ROM cartridges with 128 new voices: Keys & Mallets, Brass & Strings, Bass & Lead, and
+  Pads & Effects. Click the cartridge slot, pick a cartridge and watch it slide into the slot.
+  MEMORY CARTRIDGE and MEMORY INTERNAL switch between the cartridge's and the internal voices.
+- Load your own 32-voice banks (.syx files in the classic 1983 format) as a cartridge, and save
+  the 32 internal voices as a .syx file (FUNCTION, button 12).
+- Edit every voice like on the original: press EDIT, choose a parameter with the 32 buttons and
+  change it with the data-entry slider or NO/YES. Switch operators on and off, compare with the
+  stored voice (EDIT/COMPARE), name the voice, and STORE it in one of the 32 internal places.
+  VOICE INIT starts from scratch and EDIT RECALL brings back the last edit.
+- FUNCTION settings: master tune, poly or mono, pitch-bend range and steps, portamento (fingered or
+  full time, glissando), and what the mod wheel, foot controller, breath controller and
+  aftertouch do (pitch, volume and brightness).
+- Your stored voices, the cartridge in the slot, the voice you are editing and the function
+  settings are saved with your music project.
+
 ## 0.1.1
 
 Fuller, more authentic sound.

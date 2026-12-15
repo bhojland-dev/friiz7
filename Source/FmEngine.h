@@ -3,6 +3,8 @@
 #include <array>
 #include <cmath>
 #include <atomic>
+#include <algorithm>
+#include <vector>
 #include "VoiceData.h"
 
 // The Friiz7 sound engine: six-operator phase-modulation FM in the classic 1983 style.
@@ -210,7 +212,31 @@ struct Controls
     float pitchBend = 0.0f;      // -1..1
     float modWheel = 0.0f;       // 0..1
     float aftertouch = 0.0f;     // 0..1
+    float foot = 0.0f;           // 0..1 (MIDI CC 4)
+    float breath = 0.0f;         // 0..1 (MIDI CC 2)
     int bendRange = 2;           // semitones
+    int bendStep = 0;            // 0 = smooth, else semitone steps
+    double tuneOctaves = 0.0;    // master tune
+    float egBias = 0.0f;         // 0..1, lowers operators with amp mod sensitivity
+};
+
+// The FUNCTION settings: how the instrument as a whole plays, as on the original.
+struct Performance
+{
+    int masterTune = 64;          // 0..127, 64 = A 440 Hz; the ends are about +-75 cents
+    bool mono = false;
+    int bendRange = 2;            // 0..12 semitones
+    int bendStep = 0;             // 0..12, 0 = smooth
+    bool portaFingered = false;   // MONO: FINGERED (glide only when legato) / FULL TIME. POLY: RETAIN / FOLLOW
+    bool glissando = false;       // portamento in semitone steps
+    int portaTime = 0;            // 0..99, 0 = no portamento
+
+    // A controller (mod wheel, foot, breath, aftertouch): range 0..99 and what it controls.
+    struct Source { int range = 0; bool pitch = false, amp = false, egBias = false; };
+    Source modWheel { 99, true, false, false };
+    Source foot { 0, false, false, false };
+    Source breath { 0, false, false, false };
+    Source aftertouch { 50, true, false, false };
 };
 
 class Voice
@@ -218,7 +244,10 @@ class Voice
 public:
     void prepare (double sr) { sampleRate = sr; invSampleRate = 1.0 / sr; }
 
-    void noteOn (int note, float velocity, const VoiceData& v, bool keepPhase)
+    // startSemis: the pitch the note glides from (portamento), or the note's own pitch.
+    // glidePerSecond: semitones per second, 0 = no glide. glissando: glide in semitone steps.
+    void noteOn (int note, float velocity, const VoiceData& v, bool keepPhase,
+                 double startSemis = -1.0, double glidePerSecond = 0.0, bool gliss = false)
     {
         midiNote = note;
         const int vel = juce::jlimit (1, 127, (int) std::lround (velocity * 127.0f));
@@ -254,7 +283,7 @@ public:
             if (! keepPhase && v.oscKeySync) s.phase = 0.0;
         }
         pitchEnv.start (v, sampleRate);
-        baseHz = 440.0 * std::pow (2.0, (pitchNote - 69) / 12.0);
+        setPitch (pitchNote, startSemis, glidePerSecond, gliss);
         fbHistory[0] = fbHistory[1] = 0.0f;
         algorithm = v.algorithm;
         feedbackGain = v.feedback == 0 ? 0.0f : 0.25f * std::ldexp (1.0f, v.feedback - 7);   // FB 7: +-half a cycle
@@ -263,6 +292,15 @@ public:
         age = 0;
     }
 
+    // Mono legato: a new key changes the pitch without starting the envelopes again.
+    void legatoTo (int note, int transpose, double glidePerSecond, bool gliss)
+    {
+        midiNote = note;
+        released = false;
+        setPitch (note + (transpose - 24), currentSemis, glidePerSecond, gliss);
+    }
+    double pitchSemis() const { return currentSemis; }
+
     void noteOff() { released = true; for (auto& s : ops) s.env.release(); pitchEnv.release(); }
     void kill() { active = false; for (auto& s : ops) s.env.stop(); }
 
@@ -270,8 +308,16 @@ public:
     inline float render (double lfoPitchOctaves, float lfoAmp, const Controls& c)
     {
         const auto& alg = algorithms()[(size_t) algorithm];
-        const double bend = c.pitchBend * c.bendRange / 12.0;
-        const double pitchMul = std::exp2 (pitchEnv.next() + lfoPitchOctaves + bend);
+        double bendSemis = c.pitchBend * c.bendRange;
+        if (c.bendStep > 0) bendSemis = std::round (bendSemis / c.bendStep) * c.bendStep;
+        if (glideStep > 0.0)
+        {
+            const double left = targetSemis - currentSemis;
+            if (std::abs (left) <= glideStep) { currentSemis = targetSemis; glideStep = 0.0; }
+            else currentSemis += left > 0.0 ? glideStep : -glideStep;
+            baseHz = semisToHz (glissando ? std::round (currentSemis) : currentSemis);
+        }
+        const double pitchMul = std::exp2 (pitchEnv.next() + lfoPitchOctaves + bendSemis / 12.0 + c.tuneOctaves);
         const auto& sine = detail::sine();
 
         std::array<float, 6> out {};
@@ -284,7 +330,7 @@ public:
             anyActive = anyActive || (s.env.isActive() && ((alg.carriers >> i) & 1));
 
             double units = env;
-            if (s.ams > 0) units -= lfoAmp * ampSensUnits[(size_t) s.ams];
+            if (s.ams > 0) units -= (lfoAmp + c.egBias) * ampSensUnits[(size_t) s.ams];
             const float gain = detail::unitsToGain (units);
 
             double mod = 0.0;
@@ -316,6 +362,25 @@ public:
     int64_t age = 0;
 
 private:
+    static double semisToHz (double semis) { return 440.0 * std::exp2 ((semis - 69.0) / 12.0); }
+
+    void setPitch (int pitchNote, double startSemis, double glidePerSecond, bool gliss)
+    {
+        targetSemis = pitchNote;
+        glissando = gliss;
+        if (startSemis >= 0.0 && glidePerSecond > 0.0 && std::abs (startSemis - targetSemis) > 1.0e-6)
+        {
+            currentSemis = startSemis;
+            glideStep = glidePerSecond * invSampleRate;
+        }
+        else
+        {
+            currentSemis = targetSemis;
+            glideStep = 0.0;
+        }
+        baseHz = semisToHz (glissando ? std::round (currentSemis) : currentSemis);
+    }
+
     struct OpState
     {
         Envelope env;
@@ -327,6 +392,8 @@ private:
     std::array<float, 2> fbHistory {};
     static constexpr std::array<double, 4> ampSensUnits { 0.0, 14.0, 30.0, 56.0 };
     double sampleRate = 44100.0, invSampleRate = 1.0 / 44100.0, baseHz = 440.0;
+    double currentSemis = 69.0, targetSemis = 69.0, glideStep = 0.0;
+    bool glissando = false;
     int algorithm = 0;
     float feedbackGain = 0.0f;
 };
@@ -345,16 +412,24 @@ public:
         sustain = false;
         heldBySustain.fill (false);
         dcX = dcY = 0.0f;
+        monoStack.clear();
+        monoStack.reserve (128);
+        lastSemis = -1.0;
     }
 
     void setVoice (const VoiceData& v) { voice = v; lfo.setSpeed (v.lfoSpeed); }
     const VoiceData& getVoice() const { return voice; }
+    void setPerformance (const Performance& p)
+    {
+        if (p.mono != perf.mono) allNotesOff();
+        perf = p;
+    }
     void setMasterVolume (float v) { volume = v; }
     void setUiPitchBend (float b) { uiBend = b; }
     void setUiModWheel (float m) { uiMod = m; }
     Controls controls;
 
-    void allNotesOff() { for (auto& v : voices) v.kill(); heldBySustain.fill (false); }
+    void allNotesOff() { for (auto& v : voices) v.kill(); heldBySustain.fill (false); monoStack.clear(); }
 
     void process (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& midi)
     {
@@ -376,6 +451,8 @@ public:
         else if (m.isNoteOff()) noteOff (m.getNoteNumber());
         else if (m.isPitchWheel()) midiBend = (m.getPitchWheelValue() - 8192) / 8192.0f;
         else if (m.isControllerOfType (1)) midiMod = m.getControllerValue() / 127.0f;
+        else if (m.isControllerOfType (2)) controls.breath = m.getControllerValue() / 127.0f;
+        else if (m.isControllerOfType (4)) controls.foot = m.getControllerValue() / 127.0f;
         else if (m.isSustainPedalOn()) sustain = true;
         else if (m.isSustainPedalOff()) { sustain = false; releaseSustained(); }
         else if (m.isChannelPressure()) controls.aftertouch = m.getChannelPressureValue() / 127.0f;
@@ -383,8 +460,23 @@ public:
     }
 
 private:
+    // Portamento speed in semitones per second (0 = off): about 0.02 s per octave at 20,
+    // 0.13 s at 50 and 3 s at 99.
+    double glideRate() const
+    {
+        if (perf.portaTime <= 0) return 0.0;
+        return 12.0 / (0.005 * std::exp (0.065 * perf.portaTime));
+    }
+
     void noteOn (int note, float velocity)
     {
+        const double pitch = note + (voice.transpose - 24);
+        const double rate = glideRate();
+        if (perf.mono) { monoNoteOn (note, velocity, rate); lastSemis = pitch; return; }
+
+        const double start = (rate > 0.0 && lastSemis >= 0.0) ? lastSemis : -1.0;
+        lastSemis = pitch;
+
         // Same key again: reuse its voice. Otherwise a free voice, else the oldest one.
         Voice* target = nullptr;
         for (auto& v : voices) if (v.active && v.midiNote == note) { target = &v; break; }
@@ -397,13 +489,50 @@ private:
                 for (auto& v : voices) if (! target || v.age > target->age) target = &v;
         }
         const bool keep = target->active;
-        target->noteOn (note, velocity, voice, keep);
+        target->noteOn (note, velocity, voice, keep, start, rate, perf.glissando);
         heldBySustain[(size_t) note] = false;
         if (voice.lfoKeySync) { lfo.reset(); lfoDelayCount = 0; }
     }
 
+    // MONO: one voice, the last key pressed wins; playing legato does not start the
+    // envelopes again, and releasing a key returns to the key still held before it.
+    void monoNoteOn (int note, float velocity, double rate)
+    {
+        auto& v = voices[0];
+        const bool legato = v.active && ! v.released && ! monoStack.empty();
+        monoStack.erase (std::remove (monoStack.begin(), monoStack.end(), note), monoStack.end());
+        monoStack.push_back (note);
+        heldBySustain[(size_t) note] = false;
+        const bool glide = rate > 0.0 && (legato || ! perf.portaFingered);
+        if (legato)
+        {
+            v.legatoTo (note, voice.transpose, glide ? rate : 0.0, perf.glissando);
+            return;
+        }
+        const double start = glide && lastSemis >= 0.0 ? (v.active ? v.pitchSemis() : lastSemis) : -1.0;
+        v.noteOn (note, velocity, voice, v.active, start, glide ? rate : 0.0, perf.glissando);
+        if (voice.lfoKeySync) { lfo.reset(); lfoDelayCount = 0; }
+    }
+
+    void monoNoteOff (int note)
+    {
+        const bool wasTop = ! monoStack.empty() && monoStack.back() == note;
+        monoStack.erase (std::remove (monoStack.begin(), monoStack.end(), note), monoStack.end());
+        auto& v = voices[0];
+        if (! wasTop || ! v.active) return;
+        if (! monoStack.empty())
+        {
+            const bool glide = glideRate() > 0.0;
+            v.legatoTo (monoStack.back(), voice.transpose, glide ? glideRate() : 0.0, perf.glissando);
+            lastSemis = monoStack.back() + (voice.transpose - 24);
+        }
+        else if (sustain) heldBySustain[(size_t) note] = true;
+        else v.noteOff();
+    }
+
     void noteOff (int note)
     {
+        if (perf.mono) { monoNoteOff (note); return; }
         if (sustain) { heldBySustain[(size_t) note] = true; return; }
         for (auto& v : voices) if (v.active && v.midiNote == note && ! v.released) v.noteOff();
     }
@@ -423,6 +552,24 @@ private:
         if (end <= start) return;
         controls.pitchBend = juce::jlimit (-1.0f, 1.0f, midiBend + uiBend);
         controls.modWheel = juce::jlimit (0.0f, 1.0f, std::max (midiMod, uiMod));
+        controls.bendRange = perf.bendRange;
+        controls.bendStep = perf.bendStep;
+        controls.tuneOctaves = (perf.masterTune - 64) / 64.0 * 75.0 / 1200.0;
+
+        // Controllers, each with its own range and assignment (FUNCTION 17..24).
+        double pitchExtra = 0.0, ampExtra = 0.0, bias = 0.0;
+        auto add = [&] (const Performance::Source& src, float value)
+        {
+            const double x = value * src.range / 99.0;
+            if (src.pitch) pitchExtra += x;
+            if (src.amp) ampExtra += x;
+            if (src.egBias) bias += x;
+        };
+        add (perf.modWheel, controls.modWheel);
+        add (perf.foot, controls.foot);
+        add (perf.breath, controls.breath);
+        add (perf.aftertouch, controls.aftertouch);
+        controls.egBias = (float) std::min (1.0, bias);
 
         static const double pmsOctaves[8] = { 0.0, 10 / 255.0, 20 / 255.0, 33 / 255.0, 55 / 255.0, 92 / 255.0, 153 / 255.0, 1.0 };
         const double pms = pmsOctaves[voice.pitchModSens & 7];
@@ -441,10 +588,11 @@ private:
                 fade = juce::jlimit (0.0, 1.0, (lfoDelayCount - delaySamples) / fadeSamples);
                 ++lfoDelayCount;
             }
-            // The mod wheel adds pitch vibrato on top of the voice's PMD (classic default assign).
-            const double pitchDepth = std::min (1.0, voice.lfoPitchDepth / 99.0 * fade + controls.modWheel + controls.aftertouch * 0.5);
+            // Controllers add vibrato and tremolo on top of the voice's PMD and AMD.
+            const double pitchDepth = std::min (1.0, voice.lfoPitchDepth / 99.0 * fade + pitchExtra);
             const double lfoPitch = l * pitchDepth * pms;
-            const float lfoAmp = (float) ((1.0 - l) * 0.5 * (voice.lfoAmpDepth / 99.0) * fade);
+            const double ampDepth = std::min (1.0, voice.lfoAmpDepth / 99.0 * fade + ampExtra);
+            const float lfoAmp = (float) ((1.0 - l) * 0.5 * ampDepth);
 
             float s = 0.0f;
             for (auto& v : voices) if (v.active) s += v.render (lfoPitch, lfoAmp, controls);
@@ -461,6 +609,9 @@ private:
 
     std::array<Voice, numVoices> voices {};
     VoiceData voice;
+    Performance perf;
+    std::vector<int> monoStack;
+    double lastSemis = -1.0;
     Lfo lfo;
     juce::Random rng { 7 };
     double sampleRate = 44100.0;

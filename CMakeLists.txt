@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Friiz7 VERSION 0.1.1 LANGUAGES C CXX)
+project(Friiz7 VERSION 0.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -52,7 +52,9 @@ juce_add_binary_data(FriizData SOURCES
 target_sources(Friiz7 PRIVATE
   Source/PluginProcessor.cpp
   Source/PluginEditor.cpp
-  Source/Presets.cpp)
+  Source/Presets.cpp
+  Source/Cartridges.cpp
+  Source/Sysex.cpp)
 
 target_compile_definitions(Friiz7 PUBLIC
   JUCE_WEB_BROWSER=0
@@ -68,7 +70,7 @@ target_link_libraries(Friiz7
 option(FRIIZ_BUILD_TESTS "Build the offline render test" ON)
 if(FRIIZ_BUILD_TESTS)
   juce_add_console_app(Friiz7RenderTest PRODUCT_NAME "Friiz7RenderTest")
-  target_sources(Friiz7RenderTest PRIVATE Tests/RenderTest.cpp Source/Presets.cpp)
+  target_sources(Friiz7RenderTest PRIVATE Tests/RenderTest.cpp Source/Presets.cpp Source/Cartridges.cpp Source/Sysex.cpp)
   target_include_directories(Friiz7RenderTest PRIVATE Source)
   target_compile_definitions(Friiz7RenderTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_STANDALONE_APPLICATION=1)
   target_link_libraries(Friiz7RenderTest

@@ -113,13 +113,13 @@ body{margin:0}
         </sc-for>
       </div>
 
-      <div style="position: absolute; left: 1392px; top: 12px; width: 96px; display: flex; flex-direction: column; gap: 8px; align-items: center">
-        <svg width="90" height="40" viewBox="0 0 90 40" role="img" aria-label="Envelope diagram"><path d="M4 34 L22 6 L40 16 L62 20 L76 34" fill="none" stroke="#d7d1c6" stroke-width="1"></path><path d="M4 36 H86" stroke="#8f877c" stroke-width=".6"></path><text x="45" y="5" fill="#bdb5aa" font-size="5" text-anchor="middle" font-family="Barlow Condensed">EG</text></svg>
-        <svg width="90" height="46" viewBox="0 0 90 46" role="img" aria-label="Keyboard level scaling diagram"><path d="M6 6 L84 40 M6 40 L84 6" stroke="#d7d1c6" stroke-width="1" fill="none"></path><path d="M45 4 V42" stroke="#8f877c" stroke-width=".6" stroke-dasharray="2 2"></path><text x="45" y="46" fill="#bdb5aa" font-size="5" text-anchor="middle" font-family="Barlow Condensed">KEYBOARD LEVEL SCALING</text></svg>
-        <div style="margin-top: 14px; width: 96px">
-          <div class="slot" style="height: 12px; border-radius: 2px"></div>
-          <div class="lb" style="margin-top: 4px; font-size: 7px">Cartridge</div>
-        </div>
+      <div style="position: absolute; left: 1392px; top: 10px; width: 96px; display: flex; flex-direction: column; gap: 6px; align-items: center">
+        <svg width="90" height="34" viewBox="0 0 90 40" role="img" aria-label="Envelope diagram"><path d="M4 34 L22 6 L40 16 L62 20 L76 34" fill="none" stroke="#d7d1c6" stroke-width="1"></path><path d="M4 36 H86" stroke="#8f877c" stroke-width=".6"></path><text x="45" y="5" fill="#bdb5aa" font-size="5" text-anchor="middle" font-family="Barlow Condensed">EG</text></svg>
+        <svg width="90" height="40" viewBox="0 0 90 46" role="img" aria-label="Keyboard level scaling diagram"><path d="M6 6 L84 40 M6 40 L84 6" stroke="#d7d1c6" stroke-width="1" fill="none"></path><path d="M45 4 V42" stroke="#8f877c" stroke-width=".6" stroke-dasharray="2 2"></path><text x="45" y="46" fill="#bdb5aa" font-size="5" text-anchor="middle" font-family="Barlow Condensed">KEYBOARD LEVEL SCALING</text></svg>
+      </div>
+      <div style="position: absolute; left: 1392px; top: 146px; width: 96px">
+        <div class="slot" data-g="cart" style="height: 12px; border-radius: 2px"></div>
+        <div class="lb" style="margin-top: 4px; font-size: 7px">Cartridge</div>
       </div>
     </div>
 
@@ -164,7 +164,7 @@ const Component = class {
       return { n: i + 1, cols };
     });
     const ed = ['OP 1','OP 2','OP 3','OP 4','OP 5','OP 6','ALGORITHM','FEEDBACK','LFO WAVE','LFO SPEED','LFO DELAY','LFO PMD','LFO AMD','LFO SYNC','PITCH\nMOD SENS','AMP\nMOD SENS','OSC MODE','FREQ\nCOARSE','FREQ\nFINE','DETUNE','EG RATE','EG LEVEL','BREAK\nPOINT','CURVE','DEPTH','RATE\nSCALING','OUTPUT\nLEVEL','KEY\nVELOCITY','PITCH\nEG RATE','PITCH\nEG LEVEL','KEY\nTRANSPOSE','VOICE\nNAME'];
-    const fn = ['MASTER\nTUNE','POLY\nMONO','BEND\nRANGE','BEND\nSTEP','PORTA\nMODE','GLISS','PORTA\nTIME','MIDI','EDIT\nRECALL','VOICE\nINIT','','','','','','','MOD WH\nRANGE','MOD WH\nASSIGN','FOOT\nRANGE','FOOT\nASSIGN','BREATH\nRANGE','BREATH\nASSIGN','AFTER T.\nRANGE','AFTER T.\nASSIGN','','','','','','','',''];
+    const fn = ['MASTER\nTUNE','POLY\nMONO','BEND\nRANGE','BEND\nSTEP','PORTA\nMODE','GLISS','PORTA\nTIME','MIDI','EDIT\nRECALL','VOICE\nINIT','','SAVE MEM\nTO FILE','LOAD CART\nTO MEM','','','','MOD WH\nRANGE','MOD WH\nASSIGN','FOOT\nRANGE','FOOT\nASSIGN','BREATH\nRANGE','BREATH\nASSIGN','AFTER T.\nRANGE','AFTER T.\nASSIGN','','','','','','','',''];
     const all = ed.map((label, i) => ({ n: i + 1, label, fn: fn[i] }));
     const rows = [{ keys: all.slice(0, 16) }, { keys: all.slice(16) }];
     const modes = [
