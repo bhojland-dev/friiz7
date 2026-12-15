@@ -34,7 +34,7 @@ int main (int argc, char* argv[])
     check (voices.size() == 32, "there are 32 internal voices");
 
     juce::AudioBuffer<float> demo (1, 0);
-    const int perVoice = (int) (sr * 2.2);
+    const int perVoice = (int) (sr * 3.5);   // 1.2 s held, then the release
     demo.setSize (1, perVoice * (int) voices.size());
     demo.clear();
 
