@@ -29,6 +29,17 @@ const { chromium } = require('playwright');
   fs.mkdirSync(path.join(root, 'Resources', 'UI'), { recursive: true });
   const el = await page.$('#panel > div');
   await el.screenshot({ path: path.join(root, 'Resources', 'UI', 'panel.jpg'), type: 'jpeg', quality: 92 });
+
+  // The cartridge (transparent PNG at 2x); the plugin draws its label text.
+  const cart = await browser.newPage({ viewport: { width: 140, height: 170 }, deviceScaleFactor: 2 });
+  await cart.goto('file://' + path.join(__dirname, 'cartridge.html'));
+  await cart.waitForFunction(() => document.body.dataset.ready === '1');
+  const cartGeo = await cart.evaluate(() => {
+    const c = document.getElementById('cart').getBoundingClientRect();
+    const l = document.querySelector('[data-g=label]').getBoundingClientRect();
+    return { size: [c.width, c.height], label: [l.left - c.left, l.top - c.top, l.width, l.height] };
+  });
+  await (await cart.$('#cart')).screenshot({ path: path.join(root, 'Resources', 'UI', 'cartridge.png'), omitBackground: true });
   await browser.close();
 
   const r = (a) => `{ ${a.map((v) => v.toFixed(1) + 'f').join(', ')} }`;
@@ -55,6 +66,10 @@ ${list('mode-', 8)}
     constexpr std::array<R, 32> voiceButtons { {
 ${list('btn-', 32, 1)}
     } };
+    constexpr R cartridgeSlot = ${r(it['cart'])};
+    // The cartridge image (cartridge.png, 2x) and its label inside it.
+    constexpr float cartridgeWidth = ${cartGeo.size[0].toFixed(1)}f, cartridgeHeight = ${cartGeo.size[1].toFixed(1)}f;
+    constexpr R cartridgeLabel = ${r(cartGeo.label)};
     constexpr R led = ${r(it['led'])};
     constexpr R lcd = ${r(it['lcd'])};
     constexpr R pitchWheel = ${r(it['wheel-0'])};

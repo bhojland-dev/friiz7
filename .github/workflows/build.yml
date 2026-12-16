@@ -24,7 +24,7 @@ jobs:
       - name: Sound engine tests
         run: |
           TEST=$(find build -path '*Friiz7RenderTest_artefacts*' -type f -perm -u+x -name Friiz7RenderTest | head -1)
-          "$TEST" friiz7-demo.wav
+          "$TEST" friiz7-demo.wav friiz7-cartridges.wav
       - name: Ad-hoc sign
         run: |
           cd build/Friiz7_artefacts/Release
@@ -44,9 +44,11 @@ jobs:
           mkdir -p dist/Friiz7
           bash installer/macos/build-pkg.sh build/Friiz7_artefacts/Release "$VERSION" dist/Friiz7/Friiz7-Installer.pkg
           cp INSTALL.md dist/Friiz7/
-      - name: Demo of all 32 voices (AAC)
-        run: afconvert -f m4af -d aac -b 160000 friiz7-demo.wav dist/Friiz7/Friiz7-Demo.m4a
-      # GitHub zips this folder once: the download holds the installer, INSTALL.md and a demo of all 32 voices.
+      - name: Demos of the 32 internal and 128 cartridge voices (AAC)
+        run: |
+          afconvert -f m4af -d aac -b 160000 friiz7-demo.wav dist/Friiz7/Friiz7-Demo.m4a
+          afconvert -f m4af -d aac -b 160000 friiz7-cartridges.wav dist/Friiz7/Friiz7-Cartridges.m4a
+      # GitHub zips this folder once: the download holds the installer, INSTALL.md and the two demos.
       - uses: actions/upload-artifact@v4
         with:
           name: Friiz7-macOS

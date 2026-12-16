@@ -56,6 +56,10 @@ namespace friiz::geometry
         { 1335.5f, 235.0f, 18.3f, 13.0f },
         { 1367.8f, 235.0f, 18.3f, 13.0f }
     } };
+    constexpr R cartridgeSlot = { 1400.0f, 222.0f, 96.0f, 12.0f };
+    // The cartridge image (cartridge.png, 2x) and its label inside it.
+    constexpr float cartridgeWidth = 120.0f, cartridgeHeight = 150.0f;
+    constexpr R cartridgeLabel = { 10.0f, 38.0f, 100.0f, 86.0f };
     constexpr R led = { 652.0f, 152.0f, 34.0f, 38.0f };
     constexpr R lcd = { 696.0f, 151.0f, 150.0f, 40.0f };
     constexpr R pitchWheel = { 37.5f, 332.3f, 22.0f, 120.0f };
