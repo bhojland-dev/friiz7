@@ -18,6 +18,8 @@ Cartridges and voice editing.
   aftertouch do (pitch, volume and brightness).
 - Your stored voices, the cartridge in the slot, the voice you are editing and the function
   settings are saved with your music project.
+- The installer no longer stops at "Select a Destination" with "You cannot install Friiz7 in
+  this location".
 
 ## 0.1.1
 
